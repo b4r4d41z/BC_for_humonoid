@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+
+# Data and pretrained models
+/data/
+# Training artifacts
+/runs/
+/checkpoints/
+*.pt
+*.pth
+*.ckpt
+# IDE
+.vscode/
+.idea/
+
+# Logs
+*.log
+
+bc.patch
