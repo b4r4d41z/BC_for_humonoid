@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from .mcap import CLOCK, EPISODE, RECORDING, lifecycle
+from .recorded_messages import CLOCK, EPISODE, RECORDING, lifecycle
 
 CAMERA_CLOCK = 'Isaac ROS2CameraHelper simulation time (default useSystemTime=false)'
 POLICY = dict(name='decoupled_camera_sim_time_v1', selection_clock='mcap_log_time_ns',

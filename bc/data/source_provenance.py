@@ -11,8 +11,8 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from bfm.contracts.sharpa import JOINTS, LOW, HIGH, flatten_action
-from .mcap import ACTION, RAW_ARM, HELD, CLOCK, EPISODE, asof, header_ns, arm_values
+from bc.contracts.sharpa import JOINTS, LOW, HIGH, flatten_action
+from .recorded_messages import ACTION, RAW_ARM, HELD, CLOCK, EPISODE, asof, header_ns, arm_values
 
 TOPIC = '/bfm/source/input_provenance'
 PROTOCOL = 'synthetic.gateway_input'

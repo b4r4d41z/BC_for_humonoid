@@ -21,4 +21,54 @@ venv/
 # Logs
 *.log
 
-bc.patch
+bc.patch/venv-bc/
+
+# Python environments
+/venv-bc/
+/venv/
+/.venv/
+/bfm-venv/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Build artifacts
+/build/
+/dist/
+*.so
+*.o
+*.egg
+
+# Datasets and feature caches
+/data/
+*.zarr/
+feature_cache/
+
+# Training artifacts
+/runs/
+/checkpoints/
+/outputs/
+/logs/
+/wandb/
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.log
+events.out.tfevents.*
+
+# Local patches
+*.patch
+
+# IDE
+.vscode/
+.idea/
+
+# Temporary files
+*.tmp
+*.swp

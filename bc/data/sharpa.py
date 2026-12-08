@@ -1,18 +1,13 @@
-"""Versioned superset episode storage; task56 is a training adapter, not raw data."""
-import hashlib
-import json
-from pathlib import Path
-import os
-import shutil
-import uuid
+"""Read-only validation of canonical Sharpa episode stores."""
 import numpy as np
-import torch
 import zarr
-from numcodecs import Blosc
-from bfm.contracts.sharpa import SCHEMA, VERSION, PROFILE, FIELDS, GROUPS, JOINTS, SharpaContract, ActionNormalizer, validate_states
+
+from bc.contracts.sharpa import (
+    SCHEMA, VERSION, PROFILE, FIELDS, JOINTS, ActionNormalizer, validate_states,
+)
+from bc.contracts.vision import CAMERAS
 from .policy_time import continuity_reason
 
-CAMERAS = ("head", "left_wrist", "right_wrist")
 SOURCES = ("state", "joints", *CAMERAS)
 
 
@@ -20,7 +15,7 @@ def validate(root, *, check_image_pixels=True):
     m = dict(root.attrs)
     if m.get("schema_name") != SCHEMA or m.get("schema_version") not in (VERSION, "4.0.0", "4.1.0"):
         raise ValueError("Requires explicit Sharpa schema 3.0.0, 4.0.0 or 4.1.0; legacy data cannot be reinterpreted")
-    from bfm.contracts.sharpa import contract_for, execution_configuration
+    from bc.contracts.sharpa import contract_for, execution_configuration
     version=m.get('schema_version');v4=version=='4.0.0';decoupled=version=='4.1.0'
     expected = contract_for(version).to_dict()
     if m.get("contract") != expected or m.get("state_order") != list(FIELDS):
@@ -56,7 +51,7 @@ def validate(root, *, check_image_pixels=True):
         from .camera_sync import POLICY
         if not decoupled or m['synchronization_policy']!=POLICY:raise ValueError('Unsupported synchronization policy')
     if decoupled:
-        from bfm.contracts.sharpa import decoupled_control, DECOUPLED
+        from bc.contracts.sharpa import decoupled_control, DECOUPLED
         from .decoupled import validate_history
         if (m.get('control_architecture')!=DECOUPLED or m.get('control')!=decoupled_control(m['source_metadata'])
                 or m.get('sampled_control_approximation') is not True or m['source_metadata'].get('robot')!='kuavo_s40_sharpa'):
@@ -191,108 +186,3 @@ def validate(root, *, check_image_pixels=True):
                 if not np.array_equal(root[f"next_obs/images/{c}"][i], root[f"obs/images/{c}"][i+1]):
                     raise ValueError(f"Image continuity failed: {c}")
     return {"transitions": t, "segments": int(ends.sum()), "state_dim": 56, "action_dim": 26}
-
-
-def write(path, arrays, metadata):
-    path = Path(path)
-    if path.exists():
-        raise FileExistsError(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f".{path.name}-{uuid.uuid4().hex}")
-    try:
-        root = zarr.open_group(str(temporary), mode="w")
-        root.attrs.update(metadata)
-        for k, v in arrays.items():
-            root.create_dataset(k, data=v, chunks=(1 if '/images/' in k else max(1,min(len(v), 1024)),) + v.shape[1:], compressor=Blosc(cname="zstd", clevel=3))
-        result = validate(root)
-        os.rename(temporary, path)
-        return result
-    finally:
-        if temporary.exists():
-            shutil.rmtree(temporary)
-
-
-class SharpaDataset:
-    def __init__(self, manifest, split="train", observation_profile="task56", outcome="all"):
-        from bfm.contracts.vision import PROFILE as VISION, proprioception
-        if observation_profile not in (PROFILE, VISION) or outcome not in ('all', 'successful', 'failed'):
-            raise ValueError("Unknown observation_profile or outcome selection")
-        self.observation_profile = observation_profile
-        self.image_rows, self.roots, self.episode_fingerprints = [], [], []
-        from .splits import SUBSETS, episode_catalog, manifest_path, read_split
-
-        if split not in (*SUBSETS, 'all'):
-            raise ValueError(f'Unknown dataset subset: {split}')
-        path = manifest_path(manifest).resolve()
-        self.manifest_path = path
-        self.manifest = json.loads(path.read_text())
-        catalog = episode_catalog(path, self.manifest)
-        self.split_document = read_split(path, catalog) if split != 'all' else None
-        selected = (set(self.split_document['splits'][split]) if self.split_document is not None
-                    else {identity for identity, (_, subset) in catalog.items()
-                          if split == 'all' or subset == split})
-        from bfm.contracts.sharpa import contract_for
-        version=self.manifest['schema_version']
-        self.contract, self.ids, self.episodes = contract_for(version), [], []
-        self.schema_version, self.state_fields = version, list(FIELDS)
-        digest = hashlib.sha256(json.dumps(self.manifest, sort_keys=True).encode())
-        if self.split_document is not None:
-            digest.update(json.dumps(sorted(selected)).encode())
-        for identity, (root, _) in catalog.items():
-            if version=='4.1.0':
-                from bfm.contracts.sharpa import decoupled_control
-                control=decoupled_control(root.attrs['source_metadata'])
-                if control!=root.attrs['control']:raise ValueError('Decoupled configuration mismatch')
-                if hasattr(self,'control_metadata') and self.control_metadata!=control:raise ValueError('Mixed decoupled controller/physics configurations')
-                self.control_metadata=control
-            if identity not in selected:
-                continue
-            if outcome != 'all' and root.attrs.get('success') is not (outcome == 'successful'):
-                continue
-            # Full image continuity is checked at conversion / explicit validation.
-            # Training validates metadata without decompressing every RGB frame.
-            validate(root, check_image_pixels=False)
-            episode_digest = hashlib.sha256()
-            def update(value):
-                digest.update(value)
-                episode_digest.update(value)
-            update(json.dumps(dict(root.attrs), sort_keys=True).encode())
-            if observation_profile == VISION:
-                # Source MCAP hashes do not identify a subsequently edited Zarr.
-                # Hash stored RGB chunks/array metadata without decompressing them.
-                # task56 deliberately does not read these bytes.
-                prefix = root.path + '/' if root.path else ''
-                image_prefixes = tuple(f'{prefix}{p}/images/{c}/' for p in ('obs', 'next_obs') for c in CAMERAS)
-                for key in sorted(k for k in root.store if k.startswith(image_prefixes)):
-                    update(key.encode())
-                    update(root.store[key])
-            keys = ("obs/state", "next_obs/state", "action", "terminated", "truncated", "timestamp", "next_timestamp", "segment_id")
-            if version in ('4.0.0','4.1.0'):keys += tuple(k for k in root.array_keys() if k not in keys)
-            if version=='4.1.0':
-                for key in sorted(k for k in root.store if k.startswith('control_history/')):
-                    update(key.encode());update(root.store[key])
-            data = {k: root[k][:] for k in keys}
-            if observation_profile == VISION:
-                for p in ('obs', 'next_obs'):
-                    data[f'{p}/proprio'] = proprioception(root.attrs['joint_names'],
-                        root[f'{p}/joint_position'][:], root[f'{p}/joint_velocity'][:])
-            for k, v in data.items():
-                update(k.encode()); update(v.tobytes())
-            self.episode_fingerprints.append(episode_digest.hexdigest())
-            for seg in np.unique(data["segment_id"]):
-                idx = data["segment_id"] == seg
-                view = 'proprio' if observation_profile == VISION else 'state'
-                self.episodes.append({"observation": torch.tensor(data[f"obs/{view}"][idx], dtype=torch.float32),
-                                      "next_observation": torch.tensor(data[f"next_obs/{view}"][idx], dtype=torch.float32),
-                                      "action": ActionNormalizer().normalize(data["action"][idx]),
-                                      "terminated": data["terminated"][idx], "truncated": data["truncated"][idx],
-                                      "duration": (data["next_timestamp"]-data["timestamp"])[idx]})
-                if observation_profile == VISION:
-                    # Privileged state is a reward/evaluation sidecar, never observation.
-                    self.episodes[-1]['evaluation_state'] = data['next_obs/state'][idx]
-                    self.image_rows.extend((len(self.roots), int(i)) for i in np.flatnonzero(idx))
-            self.roots.append(root)
-            self.ids.append(identity)
-        if not self.episodes:
-            raise ValueError(f"No {split} episodes")
-        self.fingerprint = digest.hexdigest()
