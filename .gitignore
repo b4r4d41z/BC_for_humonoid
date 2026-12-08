@@ -64,6 +64,7 @@ events.out.tfevents.*
 *.patch
 /bc_model_training.txt
 /bc_data_infrastructure.txt
+/bc_runtime_integration.txt
 
 # IDE
 .vscode/

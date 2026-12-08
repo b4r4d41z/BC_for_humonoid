@@ -41,8 +41,8 @@ def weights_digest(module):
     return digest.hexdigest()
 
 
-def local_vision_identity(backbone_path=DEFAULT_BACKBONE, *, producer_torch_version=None):
-    """Verify local architecture and weights without running an encoder forward pass."""
+def load_local_backbone(backbone_path=DEFAULT_BACKBONE, *, producer_torch_version=None):
+    """Load the frozen DINOv2 model and identify its verified local weights."""
     from transformers import Dinov2Model
 
     path = Path(backbone_path).resolve(strict=True)
@@ -53,8 +53,8 @@ def local_vision_identity(backbone_path=DEFAULT_BACKBONE, *, producer_torch_vers
     if (any(loading.values()) or backbone.config.hidden_size != FEATURE_DIM
             or backbone.config.patch_size != 14 or backbone.config.image_size != IMAGE_SIZE):
         raise ValueError(f'Incompatible DINOv2-Small checkpoint: {path}')
-    backbone.requires_grad_(False)
-    return {
+    backbone.eval().requires_grad_(False)
+    return backbone, {
         'observation_profile': PROFILE,
         'backbone': 'dinov2',
         'backbone_id': str(path),
@@ -74,3 +74,8 @@ def local_vision_identity(backbone_path=DEFAULT_BACKBONE, *, producer_torch_vers
         'std': list(STD),
         'feature_dim': FEATURE_DIM,
     }
+
+
+def local_vision_identity(backbone_path=DEFAULT_BACKBONE, *, producer_torch_version=None):
+    """Verify local architecture and weights without running an encoder forward pass."""
+    return load_local_backbone(backbone_path, producer_torch_version=producer_torch_version)[1]

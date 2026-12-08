@@ -27,7 +27,19 @@ def file_digest(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
-def _verify_identity(recorded, expected):
+def feature_identity(vision, *, matmul_precision=None, cuda_matmul_tf32=None, cudnn_tf32=None):
+    return {
+        'version': 1, 'vision': vision, 'dtype': 'float32', 'selection': 'last_hidden_state_cls',
+        'implementation_sha256': UPSTREAM_OBSERVATION_SHA256,
+        'cache_implementation_sha256': EXTRACTION_ID,
+        'matmul_precision': matmul_precision or torch.get_float32_matmul_precision(),
+        'cuda_matmul_tf32': (torch.backends.cuda.matmul.allow_tf32 if cuda_matmul_tf32 is None
+                             else cuda_matmul_tf32),
+        'cudnn_tf32': torch.backends.cudnn.allow_tf32 if cudnn_tf32 is None else cudnn_tf32,
+    }
+
+
+def verify_feature_identity(recorded, expected):
     # The upstream builder resolves the vendored local backbone to an absolute
     # path. Match all remaining fields exactly, including loaded tensor bytes
     # and config. Keep the original producer path in the content-addressed key.
@@ -103,17 +115,10 @@ class FeatureCache:
         if matmul_precision not in (None, 'highest', 'high', 'medium'):
             raise ValueError('Invalid expected producer matmul precision')
         vision = local_vision_identity(backbone_path, producer_torch_version=producer_torch_version)
-        expected = {
-            'version': 1, 'vision': vision, 'dtype': 'float32', 'selection': 'last_hidden_state_cls',
-            'implementation_sha256': UPSTREAM_OBSERVATION_SHA256,
-            'cache_implementation_sha256': EXTRACTION_ID,
-            'matmul_precision': matmul_precision or torch.get_float32_matmul_precision(),
-            'cuda_matmul_tf32': (torch.backends.cuda.matmul.allow_tf32 if cuda_matmul_tf32 is None
-                                 else cuda_matmul_tf32),
-            'cudnn_tf32': torch.backends.cudnn.allow_tf32 if cudnn_tf32 is None else cudnn_tf32,
-        }
+        expected = feature_identity(vision, matmul_precision=matmul_precision,
+                                    cuda_matmul_tf32=cuda_matmul_tf32, cudnn_tf32=cudnn_tf32)
         recorded = metadata.get('feature_identity')
-        _verify_identity(recorded, expected)
+        verify_feature_identity(recorded, expected)
         self.version = version
         self._features = {}
         entries = set(published)

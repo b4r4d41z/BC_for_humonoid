@@ -42,6 +42,19 @@ python tools/benchmark_dataloader.py --dataset "$dataset" --data-mode both
 [Training and laboratory verification](docs/training.md) covers model sizes, every default,
 data modes, validation, reproducibility, checkpoint inspection and resume, and TensorBoard.
 
+## Run in Isaac Sim
+
+Stage 03 loads existing `bc_mlp_v1` checkpoints and runs RGB-to-action inference against
+the Isaac ROS2 decoupled policy bridge. Shadow mode is the default.
+
+```bash
+python tools/run_policy_ros.py --config configs/runtime/isaac_ros2.yaml \
+  --checkpoint runs/batch5-medium/checkpoints/best.pt --device cuda:0 --mode shadow
+```
+
+See the [runtime guide](docs/runtime.md) for the laboratory launch sequence, cache
+equivalence checks, timing diagnostics, and the explicit closed-loop command.
+
 ## Python data and model interfaces
 
 ```python
