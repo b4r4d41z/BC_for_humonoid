@@ -59,7 +59,8 @@ def _open_entry(directory, spec):
     if not isinstance(metadata, dict) or digest(metadata.get('specification')) != digest(spec):
         raise ValueError(f'Incompatible feature cache entry specification: {directory}')
     path = directory/'features.npy'
-    if file_digest(path) != metadata.get('sha256'):
+    checksum = file_digest(path)
+    if checksum != metadata.get('sha256'):
         raise ValueError(f'Corrupt feature cache checksum: {directory}')
     features = np.load(path, mmap_mode='r', allow_pickle=False)
     if list(features.shape) != spec['shape'] or features.dtype != np.float32:
@@ -67,7 +68,7 @@ def _open_entry(directory, spec):
     if any(not np.isfinite(features[start:start+4096]).all()
            for start in range(0, len(features), 4096)):
         raise ValueError(f'Nonfinite feature cache values: {directory}')
-    return features
+    return features, checksum
 
 
 class FeatureCache:
@@ -116,6 +117,7 @@ class FeatureCache:
         self.version = version
         self._features = {}
         entries = set(published)
+        bound_entries = {}
         for episode in dataset.episodes:
             spec = {
                 'source_episode_id': episode.id,
@@ -126,7 +128,10 @@ class FeatureCache:
             key = digest(spec)
             if key not in entries:
                 raise ValueError(f'Feature cache missing exact episode fingerprint/entry for {episode.id!r}')
-            self._features[episode.id] = _open_entry(self.directory/'episodes'/key, spec)
+            features, checksum = _open_entry(self.directory/'episodes'/key, spec)
+            self._features[episode.id] = features
+            bound_entries[episode.id] = {'key': key, 'sha256': checksum}
+        self.identity = {'version': version, 'feature_identity': recorded, 'episodes': bound_entries}
 
     def current(self, episode, rows):
         # Each preceding segment adds one extra endpoint to the flat array.

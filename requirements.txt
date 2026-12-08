@@ -4,3 +4,5 @@ zarr==2.18.7
 numcodecs>=0.10,<0.16
 transformers==4.46.3
 pytest>=8,<9
+
+tensorboard>=2.17,<3

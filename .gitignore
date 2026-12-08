@@ -21,8 +21,6 @@ venv/
 # Logs
 *.log
 
-bc.patch/venv-bc/
-
 # Python environments
 /venv-bc/
 /venv/
@@ -64,6 +62,8 @@ events.out.tfevents.*
 
 # Local patches
 *.patch
+/bc_model_training.txt
+/bc_data_infrastructure.txt
 
 # IDE
 .vscode/

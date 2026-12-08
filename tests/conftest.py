@@ -153,7 +153,10 @@ def episode(path, identity, number, success):
         arrays.update({f'control_history/{name}/{key}': value for key, value in fields.items()})
     root.attrs.update(control_history=history, action_provenance=associations)
     for key, value in arrays.items():
-        root.create_dataset(key, data=value, chunks=(max(1, min(2, len(value))), *value.shape[1:]))
+        # Match the producer's numeric history chunks. Two-byte payload chunks
+        # create thousands of files per tiny episode without testing another contract.
+        chunk_rows = 1024 if key.startswith('control_history/') else 2
+        root.create_dataset(key, data=value, chunks=(max(1, min(chunk_rows, len(value))), *value.shape[1:]))
     return root
 
 

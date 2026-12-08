@@ -1,10 +1,10 @@
 # Visual Behavior Cloning for humanoid manipulation
 
-Stage 01 provides a standalone, read-only data interface for using recorded humanoid demonstrations with a visual BC baseline. It accepts Sharpa decoupled datasets and their existing frozen DINOv2-Small caches.
+The project trains a deterministic visual Behavioral Cloning policy from existing Sharpa decoupled datasets and their frozen DINOv2-Small feature caches. Stage 02 adds supervised training, checkpointing, and RAM loading to the read-only data infrastructure.
 
 ## Install
 
-Use Python 3.11 or 3.12 and install the dependencies in `requirements.txt`. A CPU build of PyTorch is sufficient for Stage 01.
+Use Python 3.11 or 3.12 and install the dependencies in `requirements.txt`. A CPU build of PyTorch is sufficient for tests and CPU training. The laboratory training configuration defaults to CUDA.
 
 ```bash
 python -m venv .venv
@@ -31,29 +31,33 @@ python tools/inspect_dataset.py \
 
 The same interface accepts `batch5_extended` and datasets on other paths. The CLI reports schema, provenance fingerprint, split and outcome counts, dimensions, cache validation, train-only state statistics, and sampled action ranges. A missing or incompatible artifact, empty requested split, or missing eligible training data produces a nonzero exit status.
 
-## Stage 02 interface
+## Train
+
+```bash
+dataset=/workspace/BFM_for_humonoid/data/zarr_decoupled_v4/batch5
+python tools/train.py --dataset "$dataset" --device cuda:0 --output-dir runs/bc-medium
+python tools/benchmark_dataloader.py --dataset "$dataset" --data-mode both
+```
+
+[Training and laboratory verification](docs/training.md) covers model sizes, every default,
+data modes, validation, reproducibility, checkpoint inspection and resume, and TensorBoard.
+
+## Python data and model interfaces
 
 ```python
 from bc.data import BCBatchSampler, BCDataset, FeatureCache, fit_state_normalizer
+from bc.models import BCPolicy
 
 dataset = BCDataset("/path/to/batch5")
 cache = FeatureCache(dataset)
-train = BCBatchSampler(dataset, cache, seed=123, successful_only=True)
-validation = BCBatchSampler(dataset, cache, split="validation")
-state_normalizer = fit_state_normalizer(dataset, successful_only=True)
-
+train = BCBatchSampler(dataset, cache, seed=123, successful_only=True, data_mode="ram")
+policy = BCPolicy()
+policy.encoder.normalizer.load_state_dict(
+    fit_state_normalizer(dataset, successful_only=True).state_dict()
+)
 batch = train.sample(128)
-normalized_proprio = state_normalizer(batch["proprio"])
-actions = batch["action"]
-
-for batch in validation.iter_batches(128):
-    normalized_proprio = state_normalizer(batch["proprio"])
-
-sampler_state = train.state_dict()
-normalizer_state = state_normalizer.state_dict()
-# Recreate the same training selection before restoring sampler_state.
-train.load_state_dict(sampler_state)
-state_normalizer.load_state_dict(normalizer_state)
+actions = batch.pop("action")
+predictions = policy(batch)
 ```
 
 BC batches contain CPU `torch.float32` tensors in this order.
@@ -68,7 +72,7 @@ BC batches contain CPU `torch.float32` tensors in this order.
 
 `sample` draws uniform training transitions with replacement. `batch(indices)` accepts explicit split-relative indices, preserving order and repeats. `iter_batches` walks the selected split in manifest and transition order, including a final short batch. Both deterministic methods leave the sampler RNG untouched. `dataset.episodes` exposes source IDs, fingerprints, read-only groups, metadata, and segment starts. `dataset.select(split, successful_only=True)` filters training to episodes with explicit success and preserves the full held-out splits.
 
-**Apply state normalization once at model input.** The sampler emits raw proprioception. Statistics use both proprioceptive endpoints of every selected training transition, matching upstream endpoint weighting, population standard deviation, and the `1e-3` floor. Next proprioception is read when fitting statistics and validating the dataset. Both state statistics are stored in PyTorch buffers.
+**The policy applies state normalization at model input.** Pass raw proprioception from the sampler to `BCPolicy`. The public sampler still defaults to Lazy mode. The training CLI defaults to RAM. Statistics use both proprioceptive endpoints of every selected training transition, matching upstream endpoint weighting, population standard deviation, and the `1e-3` floor. Next proprioception is read when fitting statistics and validating the dataset. Both state statistics are stored in PyTorch buffers.
 
 Expert targets are stored in physical units and normalized once by the sampler. The frozen order is left arm (7), left hand (6), right arm (7), right hand (6). Arm targets are absolute radians. Hand targets are logical controller values from 0 to 100. `bc.data.ActionNormalizer.physical` reverses the scaling for normalized targets.
 
