@@ -40,7 +40,7 @@ def create_node(config, runtime, *, context=None, on_report=None):
                 qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
                 self.create_subscription(JointState, config.joint_topic, self._joints, qos)
                 for camera, topic in config.camera_topics.items():
-                    self.create_subscription(Image, topic, lambda msg, key=camera: self.engine.receive(key, msg), qos)
+                    self.create_subscription(Image, topic, lambda msg, key=camera: self.engine.receive(key, msg), QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE))
                 self.create_subscription(Clock, config.clock_topic, self._on_clock, qos)
                 steady = ROSClock(clock_type=ClockType.STEADY_TIME)
                 self.create_timer(.05, self.engine.watchdog, clock=steady)
